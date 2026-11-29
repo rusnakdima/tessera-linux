@@ -104,6 +104,22 @@ class PacmanScriptTest {
         assertFalse("fakeroot" in script)
     }
 
+    @Test fun aurFakerootUsesAFixedSourceDirOutsideTheWipedBuildTree() {
+        // mktemp -d can land under a directory the build later removes (or PRoot's own temp
+        // root), leaving "cd: no such file or directory". Use a dedicated, stable path and
+        // never rm it from the exit trap: that also avoids PRoot's can't-chmod cleanup error.
+        val job = QueueJob(
+            id = 11, title = "yay", packages = listOf("yay"),
+            action = QueueAction.INSTALL, iconFile = null, aur = true,
+        )
+        val script = PacmanScript.script(job)
+        assertFalse("mktemp" in script)
+        assertTrue("FROOT_SRC=/tmp/tessera-fakeroot-src" in script)
+        assertTrue("mkdir -p \"\$FROOT_SRC\"" in script)
+        assertTrue("cd \"\$FROOT_SRC\"" in script)
+        assertTrue(script.indexOf("FROOT_SRC=/tmp/tessera-fakeroot-src") < script.indexOf("rm -rf ${PacmanScript.AUR_DIR}"))
+    }
+
     @Test fun aurBuildInstallsTcpFakerootBeforeMakepkg() {
         // PRoot does not implement SYSV IPC msgget(), so makepkg's stock fakeroot dies with
         // "Function not implemented". Build the TCP variant from Debian's pinned source with

@@ -185,7 +185,10 @@ object PacmanScript : PackageScript {
         // A previous job may have left the shell inside $AUR_DIR; leave it before deleting it.
         return """
             set -e
-            ftmp=${'$'}(mktemp -d)
+            # A stable source dir, outside the build tree wiped below. A random temp dir can
+            # land under a path the build removes (or PRoot's own temp root), which then makes
+            # cd fail; deleting it on exit also trips PRoot's temp-dir cleanup.
+            FROOT_SRC=/tmp/tessera-fakeroot-src
             # libalpm's systemd/dbus hooks fail with no PID 1 in PRoot. Move both hook
             # directories aside for this build and put them back on the way out, so real
             # pacman errors still fail the job rather than being masked.
@@ -207,7 +210,7 @@ object PacmanScript : PackageScript {
                     done
                 fi
             }
-            cleanup() { restore_hooks || true; rm -rf "${'$'}ftmp" || true; }
+            cleanup() { restore_hooks || true; }
             trap cleanup EXIT
             trap 'cleanup; exit 130' INT TERM HUP
             echo 'Pacman hooks disabled for this build: PRoot has no systemd as PID 1.'
@@ -227,7 +230,8 @@ object PacmanScript : PackageScript {
             FAKEROOT_MARK=/usr/lib/libfakeroot/tessera-tcp-$FAKEROOT_VERSION
             if [ ! -f "${'$'}FAKEROOT_MARK" ]; then
                 echo 'Building TCP fakeroot for PRoot (SYSV IPC is unavailable)'
-                cd "${'$'}ftmp"
+                rm -rf "${'$'}FROOT_SRC" && mkdir -p "${'$'}FROOT_SRC"
+                cd "${'$'}FROOT_SRC"
                 if command -v curl >/dev/null 2>&1; then
                     curl -fsSL --retry 3 -o $FAKEROOT_SOURCE $FAKEROOT_URL
                 else
