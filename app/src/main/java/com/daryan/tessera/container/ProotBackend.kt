@@ -65,13 +65,24 @@ class ProotBackend(
 
             add("/usr/bin/env")
             add("-i")
-            val env = guestEnv(app, session) + SANDBOX_OFF
+            val env = guestEnv(app, session) + SANDBOX_OFF + sessionBusEnv(app, session)
             val usb = if (session.usbFds.isEmpty()) emptyMap() else UsbBridge.env(session.usbFds, env)
             addAll((env + usb).map { (k, v) -> "$k=$v" })
             addAll(guestCommand(app))
         }
         return LaunchSpec(argv, paths.prootEnv(), paths.filesDir.invariantSeparatorsPath)
     }
+
+    /**
+     * The session bus address for a PRoot Arch guest ([ArchSessionBus]): its /run bus is shared by
+     * every session, so GUI apps and guest terminals start with `DBUS_SESSION_BUS_ADDRESS` already
+     * set and need no X11 autolaunch or systemd. A Flathub app and a desktop keep the bus in the
+     * X11 directory both roots share, which [GUI_WRAPPER] starts and publishes instead.
+     */
+    private fun sessionBusEnv(app: PermissionManifest, session: Session): Map<String, String> =
+        if (ArchSessionBus.isArch(paths.prootRootfs) && !session.flatpak && !app.desktop)
+            mapOf("DBUS_SESSION_BUS_ADDRESS" to ArchSessionBus.ADDRESS)
+        else emptyMap()
 
     override fun buildFlatpakLaunch(app: PermissionManifest, session: Session, env: Map<String, String>): LaunchSpec {
         val ref = requireNotNull(app.flatpak) { "${app.id} isn't a Flathub app" }

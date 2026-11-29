@@ -20,6 +20,9 @@ object ArchSetup {
         /usr/bin/pacman-key --init
         /usr/bin/pacman-key --populate archlinux
         [ -f /var/lib/pacman/sync/core.db ] || /usr/bin/pacman -Syu --noconfirm
+        # A session D-Bus needs no systemd: dbus-daemon --session starts one. Ensure it is there.
+        [ -f /var/lib/pacman/sync/core.db ] || /usr/bin/pacman -Sy --noconfirm
+        ${ArchSessionBus.ensureInstalledScript()}
     """.trimIndent() else """
         set -e
         # PRoot passes the app's Android PATH through; the guest's commands are under /usr/bin.
@@ -29,6 +32,9 @@ object ArchSetup {
         [ -e /etc/pacman.d/mirrorlist ] || echo 'Server = https://ca.us.mirror.archlinuxarm.org/${'$'}arch/${'$'}repo' > /etc/pacman.d/mirrorlist
         /usr/bin/pacman-key --init
         /usr/bin/pacman-key --populate archlinuxarm
+        # A session D-Bus needs no systemd: dbus-daemon --session starts one. Ensure it is there.
+        [ -f /var/lib/pacman/sync/core.db ] || /usr/bin/pacman -Sy --noconfirm
+        ${ArchSessionBus.ensureInstalledScript()}
     """.trimIndent()
 
     /**

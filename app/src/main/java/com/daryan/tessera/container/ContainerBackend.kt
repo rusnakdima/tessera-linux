@@ -233,7 +233,15 @@ case "${'$'}TZ" in */*) [ -e "/usr/share/zoneinfo/${'$'}TZ" ] || [ -z "${'$'}TES
 if [ -n "${'$'}TESSERA_LANG" ] && locale -a 2>/dev/null | grep -qix "${'$'}(echo "${'$'}TESSERA_LANG" | sed 's/UTF-8/utf8/')"; then
   export LANG="${'$'}TESSERA_LANG" LANGUAGE="${'$'}TESSERA_LANGUAGE"
 fi
-if { [ -n "${'$'}TESSERA_FLATPAK" ] || [ "${'$'}wm_mode" = desktop ]; } && [ -z "${'$'}DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-daemon >/dev/null 2>&1; then
+# A session D-Bus needs no systemd: dbus-daemon --session starts one. The launcher injects
+# ArchSessionBus.ADDRESS (the container's shared /run) for PRoot Arch sessions; start the daemon
+# on first use when no bus is listening yet, detached from this session so others share it.
+dbus_socket=${'$'}{DBUS_SESSION_BUS_ADDRESS#unix:path=}
+if [ -n "${'$'}DBUS_SESSION_BUS_ADDRESS" ] && [ "${'$'}dbus_socket" != "${'$'}DBUS_SESSION_BUS_ADDRESS" ] \
+     && [ ! -S "${'$'}dbus_socket" ] && command -v dbus-daemon >/dev/null 2>&1; then
+  mkdir -p "${'$'}{dbus_socket%/*}"
+  env -u ${SESSION_ENV} dbus-daemon --session --address="${'$'}DBUS_SESSION_BUS_ADDRESS" --fork --print-address >/dev/null 2>&1
+elif { [ -n "${'$'}TESSERA_FLATPAK" ] || [ "${'$'}wm_mode" = desktop ]; } && [ -z "${'$'}DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-daemon >/dev/null 2>&1; then
   # A Flathub app runs in a root of its own, which shares only the X11 directory with this
   # one: the bus lives there. So does a desktop's, which Flathub apps open in it share.
   bus=${'$'}(dbus-daemon --session --address=unix:path=/tmp/.X11-unix/bus --fork --print-pid)
