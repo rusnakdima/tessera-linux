@@ -1,15 +1,17 @@
 # Arch Linux as a first-class container — remaining tasks
 
-Status: 2026-11-26. Branch `arch-peer-distro` at `095fcc3`, pushed to `origin/arch-peer-distro`, worktree clean.
+Status: 2026-11-29. Branch `arch-peer-distro` (code baseline `e5beab4`), pushed to `origin/arch-peer-distro`, worktree clean.
 
 ## Where we are
 
 **Done**
-- Arch Linux ARM is a first-class peer of Debian: official ALARM aarch64 rootfs, pacman, AUR, Store catalog, GUI helpers, theming, GPU/window handling, Files/task manager, Flathub, per-distro roots, and Setup switching with in-process container rebuild. All 9 original tasks landed and were reviewed; final code commit `51393c1` (plus the distro-restart fix in that commit).
-- Design and detailed 6-task plan for adding an explicit **Arch Linux (x86_64)** option beside **Arch Linux ARM** were added in `d613c29`:
-  - Design: `docs/superpowers/specs/2026-11-25-arch-x86-and-arm-selectable-design.md`
-  - Plan: `docs/superpowers/plans/2026-11-25-arch-x86-and-arm-selectable.md`
-- Task 1's first tests were added in `095fcc3` (`DistroSelectionTest`: ABI gating, chroot rejection, `isArch`). They are currently **RED / non-compiling** because the production APIs they reference do not exist yet.
+- Arch Linux ARM is a first-class peer of Debian: official ALARM aarch64 rootfs, pacman, AUR, Store catalog, GUI helpers, theming, GPU/window handling, Files/task manager, Flathub, per-distro roots, and Setup switching with in-process container rebuild. All 9 original tasks landed and were reviewed; final code commit `51393c1`.
+- The six tasks for explicit **Arch Linux (x86_64)** beside **Arch Linux ARM** are implemented and unit-tested: distro identity and ABI gating, two-layer OCI rootfs install, x86_64 first boot and pacman sync, distro-dependent Store catalogs, Setup UI guards, and device verification. Design and plan remain in `docs/superpowers/specs/2026-11-25-arch-x86-and-arm-selectable-design.md` and `docs/superpowers/plans/2026-11-25-arch-x86-and-arm-selectable.md`.
+- An unassisted Arch Linux (x86_64) PRoot install and first-boot `pacman -Syu` were verified on an Android 17 (API 37) Play x86_64 AVD at 1920×1080. The verified capability/limitation picture is in `README.md` ("Arch in PRoot: what works and what doesn't") and `docs/ROADMAP.md` ("Verified Arch-in-PRoot capability envelope", A.8).
+
+**Not verified**
+- ARM behavior after these changes is covered by JVM tests only; no physical ARM device was used.
+- The x86_64 + chroot refusal is unit-tested, but the chroot engine segment is disabled on an unrooted device, so it could not be exercised in the UI.
 
 **Goal**
 - Let Arch be used like Debian on every supported ABI: explicit x86_64 and arm64 Setup choices, correct rootfs per ABI, pacman/AUR in both Terminal and Store, GUI/theming/GPU/window parity, Flathub, Files/task manager, and no apt/dpkg/fallback while Arch is active. Debian stays the default and its behavior is unchanged.
@@ -25,28 +27,32 @@ Status: 2026-11-26. Branch `arch-peer-distro` at `095fcc3`, pushed to `origin/ar
 - x86_64 Arch is PRoot-only: chroot mode must be refused with a reason. ARM chroot behavior is unchanged.
 - First-boot x86_64 pacman sync uses `pacman -Syu --noconfirm` only when `/var/lib/pacman/sync/core.db` is missing.
 
-## Remaining tasks
+## Task status
 
 The authoritative step-by-step requirements are in `docs/superpowers/plans/2026-11-25-arch-x86-and-arm-selectable.md`. This table is the status view.
 
-| # | Task | Acceptance / review focus | Status |
-|---|------|---------------------------|--------|
-| 1 | Distro identity and ABI gating | `Distro.ARCH_X86_64`, `supportedOn`, `chrootSupported`, `isArch`; wrong-ABI ARM install refused before any 830 MB download; all `when (distro)` sites compile | RED tests committed, implementation not started |
-| 2 | Multi-layer OCI rootfs resolution and install | Both `library/archlinux` layers resolve and verify in order; stale/renamed cache rejected by digest; ARM path unchanged | Pending |
-| 3 | x86_64 first boot and pacman sync | Missing `core.db` triggers `pacman -Syu --noconfirm`; image mirrorlist preserved; chroot refuses x86_64 | Pending |
-| 4 | Distribution-dependent behavior and Store catalogs | x86_64 uses official `core`/`extra` repo DBs from `geo.mirror.pkgbuild.com`; AUR shared; no ARM packages shown on x86_64; all Arch branches use `isArch` | Pending |
-| 5 | Setup UI and install guards | Two explicit Arch options with ABI-aware disabling and a clear reason; safe install/cancel flow; no wasted download | Pending |
-| 6 | Verification and documentation | Full unit suite green; `assembleDebug` green; x86_64 AVD smoke test installs Arch and runs `pacman` in Terminal; README/ROADMAP updated | Pending |
+| # | Task | Status |
+|---|------|--------|
+| 1 | Distro identity and ABI gating | ✅ Implemented and unit-tested (`DistroSelectionTest`) |
+| 2 | Multi-layer OCI rootfs resolution and install | ✅ Implemented; both OCI layers downloaded, verified and extracted on the x86_64 AVD |
+| 3 | x86_64 first boot and pacman sync | ✅ Implemented; `core.db`/`extra.db` created and the `-Syu` transaction completed on device |
+| 4 | Distribution-dependent behavior and Store catalogs | ✅ Implemented; 15,598 official `core`/`extra` apps loaded on device |
+| 5 | Setup UI and install guards | ✅ Implemented; ABI-aware disabling seen on device |
+| 6 | Verification and documentation | ✅ JVM suite green, x86_64 AVD install/store/sync smoke passed, README and ROADMAP updated |
 
-## Immediate next action
+## Remaining gaps (device-verified limits, not code TODOs)
 
-1. Confirm RED: `./gradlew testDebugUnitTest --tests 'com.daryan.tessera.container.DistroSelectionTest' --console=plain` (expected: compile failure on `ARCH_X86_64`, `supportedOn`, `chrootSupported`, `isArch`).
-2. Implement Task 1: add the new `Distro` value and helpers in `OciRegistry.kt` / `DistroSelection.kt`, and do a compile-only pass over every `when (distro)` / `== Distro.ARCH` site.
-3. Re-run the focused test GREEN, then the full suite, commit, and continue through Tasks 2–6 in order with a review gate after each task.
+- Chromium/Gecko multi-process browsers (Zen, Firefox) crash their content processes because Android SELinux blocks memfd. Sandbox-off, unprivileged-user, network-pref and single-process attempts were ineffective and were reverted; no workaround is planned.
+- No systemd as PID 1, no system D-Bus and no System V IPC: systemd service units cannot run, and AUR builds need the TCP fakeroot workaround.
+- No kernel modules, Docker/VMs or setuid/root-required programs — PRoot is not a real kernel.
+- Dillo has no JavaScript, so JS-heavy sites do not work.
+- Some complex AUR packages still fail (e.g. `sl-git` with auto-split debug subpackages).
+- Pinned versions (Zen 1.24.3b / Gecko 160, Dillo 3.3.0-2, fakeroot 2.1.4) need updating on upstream bumps. aarch64 pins are unit-tested only; x86_64 is the sole device-verified architecture.
+- Switching the distro still stops running Linux apps and restarts Tessera; in-process switching remains queued.
 
 ## Environment notes for verification
 
-- Windowed x86_64 AVD `tessera-play37` is available on display `:1` (`XAUTHORITY=/home/dmitriy/.Xauthority`) with 3 GB RAM; this is the target for the x86_64 Arch real-content smoke test.
+- Windowed x86_64 AVD `tessera-play37` is available on display `:1` (`XAUTHORITY=/home/dmitriy/.Xauthority`) with 3 GB RAM; Android 17 / API 37 Play x86_64 at 1920×1080 is the device used for the capability verification recorded in `README.md` and `docs/ROADMAP.md`.
 - API 37 ATD emulator has a known gfxstream/SurfaceFlinger black-screen bug; API 35 ATD AVD `tessera-35` was prepared as a fallback for visual checks.
 - Current APK (code equivalent to `51393c1`): `/mnt/Other/Another/tessera-linux/.worktrees/arch-peer-distro/app/build/outputs/apk/debug/app-debug.apk`.
 - Genuine arm64 Arch rootfs still requires Waydroid or an arm64 host; it cannot run on this x86_64 machine.

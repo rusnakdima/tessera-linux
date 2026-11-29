@@ -252,6 +252,50 @@ device that can run it — no emulation and no silent swap.
   on a physical device is unchanged from before, so these fixes are not yet confirmed on ARM
   hardware (see [ROADMAP](docs/ROADMAP.md)).
 
+### Arch in PRoot: what works and what doesn't
+
+Arch here is a **real Arch Linux userland on the Android kernel**, not a full Arch machine. x86_64
+Arch runs in PRoot only, so the limits below apply to it in particular. All of it was checked on an
+Android 17 (API 37) x86_64 device.
+
+**Works**
+
+- **pacman 7.1.0**, official `core`/`extra` (x86_64) and ALARM repos, and AUR catalog and search.
+- **AUR helpers:** `yay` 13.1.0 and `paru` 2.2.1 install automatically from pinned prebuilt GitHub
+  releases; they are copied into `/usr/bin`, not registered with pacman.
+- **AUR source builds:** `makepkg` works with a TCP-based fakeroot built inside the guest from pinned
+  Debian fakeroot 2.1.4 source; systemd/D-Bus pacman hooks are neutralized during installs. A real
+  build of `ttf-twemoji 17.0.2-3` from the AUR succeeded and the font appeared in the launcher.
+- **Browsing:** Dillo 3.3.0 installs from the Store (pinned x86_64/aarch64 Arch packages) and renders
+  real HTTPS pages (`https://example.com` verified) in a real X11 window.
+- **Desktop and GUI:** X11 windows through Xlorie, openbox/fluxbox/jwm, GTK/Qt themes, GPU helpers,
+  Files and task manager, Flathub, and `.desktop` launchers.
+- **Session D-Bus:** `unix:path=/run/tessera-session-bus` is exported into PRoot sessions;
+  `dbus-daemon` 1.16.4 runs and `dbus-send --session ListNames` was verified.
+- **CLI:** bash, coreutils, htop, python3, git, curl, gcc/make, editors and terminals.
+- **Zen Browser:** the pinned official prebuilt (1.24.3b) installs and opens a window, but pages do
+  not render — see below.
+
+**Limits**
+
+- **No systemd as PID 1, no system D-Bus and no System V IPC.** Fakeroot needs the TCP workaround,
+  and systemd service units cannot run.
+- **No memfd shared memory:** Android SELinux denies it (`avc: denied { open }` on
+  `/memfd:mozilla-ipc-test`). Multi-process Chromium/Gecko browsers on Arch in PRoot (Zen, Firefox)
+  crash their content processes; real pages show *"Gah. Your tab just crashed."* Sandbox disabling,
+  an unprivileged user, network preferences and single-process mode were tried and did not help;
+  those attempts were reverted.
+- **Dillo has no JavaScript**, so JS-heavy sites will not work.
+- **No kernel modules, Docker or VMs, and no programs that need setuid or real root.** PRoot is not a
+  real kernel.
+- **Some AUR packages still fail**, for example `sl-git` with auto-split debug subpackages. Pins are
+  version-fixed and need updating on upstream bumps: Zen 1.24.3b (Gecko 160), Dillo 3.3.0-2. The
+  aarch64 pins are unit-tested; only x86_64 was verified on the device.
+
+**Which apps to use.** CLI tools and Dillo for simple browsing are the safe choices on Arch in PRoot.
+Do not expect Chromium/Gecko browsers, systemd services, Docker or VMs to work. For full fidelity use
+a rooted chroot or a real VM.
+
 ### 🎨 Linux apps that look like Android apps
 Linux apps usually look like a 2010 desktop on a phone. Tessera themes them with **your phone's
 Material You colors**, taken from your wallpaper, and **follows dark mode live**: flip Android to
