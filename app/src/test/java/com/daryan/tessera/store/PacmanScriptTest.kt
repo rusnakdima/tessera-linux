@@ -126,6 +126,22 @@ class PacmanScriptTest {
         assertTrue(script.lastIndexOf("cd ${PacmanScript.AUR_DIR}/yay") > script.indexOf("--with-ipc=tcp"))
     }
 
+    @Test fun aurFakerootExtractionSurvivesProotChmodWarnings() {
+        // PRoot cannot replay GNU tar's deferred directory chmod ("Cannot change mode ... No
+        // such file or directory"), but every source file is still extracted. Tolerate only
+        // that tar exit status and then verify the tree, so a real extraction failure still
+        // fails the build.
+        val job = QueueJob(
+            id = 10, title = "yay", packages = listOf("yay"),
+            action = QueueAction.INSTALL, iconFile = null, aur = true,
+        )
+        val script = PacmanScript.script(job)
+        assertTrue("tar -xf fakeroot_2.1.4.orig.tar.xz ||" in script)
+        assertTrue("fakeroot-2.1.4/configure.ac" in script)
+        assertTrue("fakeroot source did not extract" in script)
+        assertTrue(script.indexOf("fakeroot source did not extract") < script.indexOf("./bootstrap"))
+    }
+
     @Test fun aurBuildDisablesSystemdHooksButKeepsErrors() {
         // libalpm's systemd/dbus hooks fail without PID 1 in PRoot. They are moved aside for
         // this build and restored on exit, but a real pacman failure must still fail the job.

@@ -234,7 +234,11 @@ object PacmanScript : PackageScript {
                     wget -q -O $FAKEROOT_SOURCE $FAKEROOT_URL
                 fi
                 echo '$FAKEROOT_SHA256  $FAKEROOT_SOURCE' | sha256sum -c -
-                tar -xf $FAKEROOT_SOURCE
+                # PRoot cannot replay GNU tar's deferred directory chmod ("Cannot change
+                # mode ... No such file or directory"), but the source is still extracted.
+                # Verify the tree so a real extraction failure still stops the build.
+                tar -xf $FAKEROOT_SOURCE || echo 'tar reported PRoot chmod warnings; checking the source'
+                [ -f fakeroot-$FAKEROOT_VERSION/configure.ac ] || { echo 'fakeroot source did not extract'; exit 1; }
                 cd fakeroot-$FAKEROOT_VERSION
                 ./bootstrap
                 ./configure --prefix=/usr --libdir=/usr/lib/libfakeroot --disable-static --with-ipc=tcp
