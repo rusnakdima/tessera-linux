@@ -231,4 +231,45 @@ class ArchAutoInstallsTest {
             assertFalse("sudo" in s)
         }
     }
+
+    @Test fun dilloPrebuiltScriptPinsOfficialX8664PackageAndInstallsLauncher() {
+        val s = AutoInstalls.dilloInstallScript(Distro.ARCH_X86_64)!!
+        // The Arch extra repo's prebuilt binary, pinned to the exact asset we downloaded and hashed.
+        assertTrue("geo.mirror.pkgbuild.com/extra/os/x86_64/dillo-3.3.0-2-x86_64.pkg.tar.zst" in s)
+        assertTrue("a20e38745651143f71b707b9e5499c15e54f01ee50ca58db3114fa5646cfccab" in s)
+        assertTrue("sha256sum -c" in s)
+        assertTrue("pacman -U --noconfirm" in s)
+        assertTrue("/usr/bin/dillo --version" in s)
+        // A .desktop the launcher's system-app scan finds, with network/browser categories.
+        assertTrue("dillo.desktop" in s)
+        assertTrue("/usr/share/applications" in s)
+        assertTrue("Categories=Network;WebBrowser;" in s)
+        assertTrue("Exec=/usr/bin/dillo %u" in s)
+        // No source build, no privilege elevation: PRoot has no SYSV IPC or init to run either.
+        assertFalse("makepkg" in s)
+        assertFalse("fakeroot" in s)
+        assertFalse("sudo" in s)
+        assertFalse("zen-browser" in s)
+    }
+
+    @Test fun dilloPrebuiltScriptPinsOfficialAarch64Package() {
+        val s = AutoInstalls.dilloInstallScript(Distro.ARCH)!!
+        assertTrue("ca.us.mirror.archlinuxarm.org/aarch64/extra/dillo-3.3.0-2-aarch64.pkg.tar.xz" in s)
+        assertTrue("21f7cfee69d2198c54bdddde5ff70eaf14462291dd6536861c545f7763390775" in s)
+        assertFalse("x86_64" in s)
+    }
+
+    @Test fun debianNeverDownloadsDilloPrebuilt() {
+        assertNull(AutoInstalls.dilloInstallScript(Distro.DEBIAN))
+    }
+
+    @Test fun dilloPrebuiltScriptIsValidShell() {
+        assumeTrue(java.io.File("/bin/sh").canExecute())
+        for (distro in listOf(Distro.ARCH, Distro.ARCH_X86_64)) {
+            val script = AutoInstalls.dilloInstallScript(distro)!!
+            val p = ProcessBuilder("/bin/sh", "-n", "-c", script).redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().readText()
+            assertEquals(out, 0, p.waitFor())
+        }
+    }
 }

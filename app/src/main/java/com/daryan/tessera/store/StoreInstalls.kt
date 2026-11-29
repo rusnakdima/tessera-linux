@@ -26,6 +26,12 @@ object StoreInstalls {
     /** The menu entry the prebuilt script installs, read back when registering its launcher entry. */
     const val ZEN_BROWSER_DESKTOP = "zen-browser.desktop"
 
+    /** The single-process browser in Arch `extra`, pinned instead of installed from a live mirror. */
+    const val DILLO_PKG = "dillo"
+
+    /** The menu entry its prebuilt script installs, read back when registering its launcher entry. */
+    const val DILLO_DESKTOP = "dillo.desktop"
+
     /** The store tab that matches the active distro: Flathub is available in either. */
     fun storeSourceFor(source: StoreSource, distro: Distro): StoreSource = when {
         source == StoreSource.FLATHUB -> StoreSource.FLATHUB
@@ -35,13 +41,29 @@ object StoreInstalls {
 
     /**
      * The AUR `zen-browser` entry is installed from Zen's official prebuilt Linux release on Arch:
-     * a makepkg/fakeroot build can't run in the PRoot guest. Other AUR apps keep the build
+     * a makepkg/fakeroot build can't run in the PRoot guest. Dillo, whose multi-process siblings
+     * die on Android's memfd denial, is installed from a pinned official Arch binary package so
+     * its checksum is verified instead of tracking a moving mirror. Other AUR apps keep the build
      * pipeline, and Debian has no AUR at all.
      */
-    fun prebuiltScriptFor(app: StoreApp, distro: Distro): String? =
-        if (distro.isArch && app.source == StoreSource.AUR && app.pkg == ZEN_BROWSER_PKG)
-            AutoInstalls.zenBrowserInstallScript(distro)
-        else null
+    fun prebuiltScriptFor(app: StoreApp, distro: Distro): String? = when {
+        !distro.isArch -> null
+        app.source == StoreSource.AUR && app.pkg == ZEN_BROWSER_PKG -> AutoInstalls.zenBrowserInstallScript(distro)
+        app.source == StoreSource.ARCH && app.pkg == DILLO_PKG -> AutoInstalls.dilloInstallScript(distro)
+        else -> null
+    }
+
+    /**
+     * The .desktop file a prebuilt install lays down, so the launcher view model can register its
+     * entry with the right network categories instead of a bare AUR/repo entry. Null for every app
+     * installed the ordinary way, whose catalog [StoreApp.desktopId] is used unchanged.
+     */
+    fun prebuiltDesktopId(app: StoreApp, distro: Distro): String? = when {
+        !distro.isArch -> null
+        app.source == StoreSource.AUR && app.pkg == ZEN_BROWSER_PKG -> ZEN_BROWSER_DESKTOP
+        app.source == StoreSource.ARCH && app.pkg == DILLO_PKG -> DILLO_DESKTOP
+        else -> null
+    }
 
     fun storeJobFor(app: StoreApp, distro: Distro): StoreJob {
         val helpers = ArchPackages.packagesFor(distro).guiHelpers
@@ -70,7 +92,11 @@ object StoreInstalls {
                 if (firstFlathub) " As the first Flathub app here, it also downloads the runtimes Flathub apps share, " +
                     "often several hundred MB, so it takes longer. Apps after it that use the same runtimes install faster." else ""
         StoreSource.ARCH ->
-            "Installs ${app.pkg} from Arch Linux ${app.component} with pacman, in a terminal you can watch, then adds it to your apps."
+            if (app.pkg == DILLO_PKG)
+                "Installs Dillo from its official prebuilt Arch package, pinned and verified with a SHA-256 " +
+                    "checksum and installed with pacman in a terminal you can watch, then adds it to your apps."
+            else
+                "Installs ${app.pkg} from Arch Linux ${app.component} with pacman, in a terminal you can watch, then adds it to your apps."
         StoreSource.AUR ->
             if (app.pkg == ZEN_BROWSER_PKG)
                 "Installs Zen Browser from its official prebuilt Linux release, verified with a SHA-256 " +

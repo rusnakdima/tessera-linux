@@ -202,4 +202,63 @@ object AutoInstalls {
             /usr/bin/zen-browser --version
         """.trimIndent()
     }
+
+    /**
+     * A single Arch binary package, pinned to the exact asset downloaded from the mirror and
+     * hashed on 2026-11-29. Unlike Zen, Dillo is a one-process FLTK browser with native TLS: it
+     * has no IPDL/memfd child processes for Android SELinux to kill, so it renders real https
+     * pages under PRoot. aarch64 ships xz, x86_64 zstd; pacman handles both when installing.
+     */
+    private data class DilloPackage(val url: String, val sha256: String)
+
+    private val dilloPackages = mapOf(
+        Distro.ARCH to DilloPackage(
+            "https://ca.us.mirror.archlinuxarm.org/aarch64/extra/dillo-3.3.0-2-aarch64.pkg.tar.xz",
+            "21f7cfee69d2198c54bdddde5ff70eaf14462291dd6536861c545f7763390775",
+        ),
+        Distro.ARCH_X86_64 to DilloPackage(
+            "https://geo.mirror.pkgbuild.com/extra/os/x86_64/dillo-3.3.0-2-x86_64.pkg.tar.zst",
+            "a20e38745651143f71b707b9e5499c15e54f01ee50ca58db3114fa5646cfccab",
+        ),
+    )
+
+    /**
+     * Root script installing Dillo from its pinned official Arch [package] on [distro], or null
+     * on Debian. The package's prebuilt binary and its few small runtime dependencies are handled
+     * by pacman itself: no makepkg/fakeroot build runs in the PRoot guest. The .desktop entry is
+     * (re)written with a stable launcher name and Network/WebBrowser categories so the launcher's
+     * system-app scan gives the browser network access and a Downloads folder.
+     */
+    fun dilloInstallScript(distro: Distro): String? {
+        val p = dilloPackages[distro] ?: return null
+        return """
+            set -e
+            # PRoot passes Android's PATH through; the guest's commands are under /usr/bin.
+            export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+            pacman -S --noconfirm --needed tar xz curl zstd
+            tmp=${'$'}(mktemp -d)
+            trap 'rm -rf "${'$'}tmp"' EXIT
+            if command -v curl >/dev/null 2>&1; then
+                curl -fsSL --retry 3 -o "${'$'}tmp/asset" ${p.url}
+            else
+                wget -q -O "${'$'}tmp/asset" ${p.url}
+            fi
+            echo "${p.sha256}  ${'$'}tmp/asset" | sha256sum -c - || { echo 'Checksum mismatch for dillo'; exit 1; }
+            # The pinned Arch binary package; pacman verifies integrity and pulls its runtime deps.
+            pacman -U --noconfirm "${'$'}tmp/asset"
+            cat > "${'$'}tmp/dillo.desktop" <<'EOF'
+            [Desktop Entry]
+            Name=Dillo
+            Comment=A small, fast graphical web browser
+            Exec=/usr/bin/dillo %u
+            Icon=dillo
+            Type=Application
+            Categories=Network;WebBrowser;
+            Terminal=false
+            StartupWMClass=dillo
+            EOF
+            install -Dm644 "${'$'}tmp/dillo.desktop" /usr/share/applications/dillo.desktop
+            /usr/bin/dillo --version
+        """.trimIndent()
+    }
 }

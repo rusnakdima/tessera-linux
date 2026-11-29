@@ -148,4 +148,34 @@ class ArchStoreWiringTest {
         assertFalse("makepkg" in copy)
         assertTrue("makepkg" in StoreInstalls.installCopy(aurApp(), false))
     }
+
+    private fun dilloApp() = archApp().copy(id = "arch:extra:dillo", pkg = "dillo", name = "Dillo")
+
+    @Test fun dilloArchEntryRoutesToTheOfficialPrebuiltOnArch() {
+        val script = StoreInstalls.prebuiltScriptFor(dilloApp(), Distro.ARCH)!!
+        assertTrue("dillo-3.3.0-2-aarch64.pkg.tar.xz" in script)
+        val job = StoreInstalls.storeJobFor(dilloApp(), Distro.ARCH)
+        assertFalse(job.aur)
+        assertEquals(script, job.prebuiltScript)
+        assertEquals(listOf("dillo"), job.packages)
+        val x86 = StoreInstalls.storeJobFor(dilloApp(), Distro.ARCH_X86_64)
+        assertFalse(x86.aur)
+        assertTrue("dillo-3.3.0-2-x86_64.pkg.tar.zst" in x86.prebuiltScript!!)
+    }
+
+    @Test fun prebuiltDesktopIdsArePerBrowserAndArchOnly() {
+        assertEquals("zen-browser.desktop", StoreInstalls.prebuiltDesktopId(zenApp(), Distro.ARCH))
+        assertEquals("dillo.desktop", StoreInstalls.prebuiltDesktopId(dilloApp(), Distro.ARCH))
+        assertEquals("dillo.desktop", StoreInstalls.prebuiltDesktopId(dilloApp(), Distro.ARCH_X86_64))
+        assertNull(StoreInstalls.prebuiltDesktopId(dilloApp(), Distro.DEBIAN))
+        assertNull(StoreInstalls.prebuiltDesktopId(archApp(), Distro.ARCH))
+    }
+
+    @Test fun dilloInstallCopyDescribesThePinnedPrebuiltInsteadOfPlainPacman() {
+        val copy = StoreInstalls.installCopy(dilloApp(), false)
+        assertTrue("Dillo" in copy)
+        assertTrue("prebuilt" in copy)
+        assertTrue("SHA-256" in copy)
+        assertFalse("Arch Linux extra with pacman" in copy)
+    }
 }

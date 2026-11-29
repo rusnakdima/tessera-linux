@@ -1220,8 +1220,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val script = job.prebuiltScript
         val packages = if (job.aur || script != null) job.packages else job.packages + job.helpers
         // Register from the .desktop file the script installed: its categories give the browser
-        // network access and a Downloads folder, which a bare AUR entry wouldn't ask for.
-        val launcherApp = if (script != null) app.copy(desktopId = StoreInstalls.ZEN_BROWSER_DESKTOP) else app
+        // network access and a Downloads folder, which a bare AUR/repo entry wouldn't ask for.
+        // Each prebuilt browser lays down its own launcher, so ask the store which one it was.
+        val prebuiltDesktop = StoreInstalls.prebuiltDesktopId(app, container.distro)
+        val launcherApp = if (script != null && prebuiltDesktop != null) app.copy(desktopId = prebuiltDesktop) else app
         container.queue.enqueue(
             if (job.aur) "Building from AUR — output in Installs" else app.name,
             packages, QueueAction.INSTALL, container.catalog.iconFile(app)?.path, backend,
