@@ -44,6 +44,8 @@ data class MenuStatus(
     val activeInstalls: Int,
     /** A newer Tessera's version, when one is out. */
     val update: String? = null,
+    /** Only Arch in PRoot has a device-verified capability envelope to explain. */
+    val showArchCompatibility: Boolean = false,
 )
 
 /** Everything the side menu can do; each closes the menu first. */
@@ -58,6 +60,8 @@ class MenuActions(
     val about: () -> Unit,
     /** Opens the newer version's page; only shown with [MenuStatus.update]. */
     val update: () -> Unit,
+    /** Opens the Arch-in-PRoot capability panel; only shown with [MenuStatus.showArchCompatibility]. */
+    val archCompatibility: () -> Unit = {},
 )
 
 /**
@@ -93,6 +97,9 @@ fun SideMenu(status: MenuStatus, actions: MenuActions) {
 
             Divider()
             Item("Settings", "Look, display, touch, store, system files", Icons.Rounded.Settings, onClick = actions.settings)
+            if (status.showArchCompatibility) {
+                Item("Arch on PRoot", "What works, what doesn't and why", Icons.Rounded.Info, onClick = actions.archCompatibility)
+            }
             Item("Copy diagnostics", "For reporting a problem: paste it where you ask for help", LauncherIcons.TextFile, onClick = actions.copyDiagnostics)
             Item("About", "Version, creator and licenses", Icons.Rounded.Info, onClick = actions.about)
         }

@@ -34,9 +34,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ContainedLoadingIndicator
@@ -58,6 +61,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -73,7 +77,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.daryan.tessera.store.ArchCompat
+import com.daryan.tessera.store.ArchCompatibility
 import com.daryan.tessera.store.CatalogState
+import com.daryan.tessera.store.CompatibilityVerdict
 import com.daryan.tessera.store.JobState
 import com.daryan.tessera.store.QueueJob
 import com.daryan.tessera.store.StoreApp
@@ -418,7 +425,14 @@ fun StoreAppSheet(
     onOpen: (() -> Unit)?,
     onUninstall: () -> Unit,
     onDismiss: () -> Unit,
+    /** Arch-in-PRoot compatibility badge; null when nothing is known about this app here. */
+    compatibility: CompatibilityVerdict? = null,
 ) {
+    var showInstallConfirm by remember(app.id) { mutableStateOf(false) }
+    // A known systemd unit is refused outright; other incompatibilities only ask before installing.
+    val installBlocker = blocker ?: if (compatibility?.blocksInstall == true) compatibility.reason else null
+    val needsConfirm = compatibility?.category == ArchCompat.INCOMPATIBLE &&
+        !compatibility.blocksInstall && installBlocker == null
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(
@@ -437,6 +451,7 @@ fun StoreAppSheet(
                 }
             }
             Spacer(Modifier.height(24.dp))
+            if (compatibility != null) CompatibilityNotice(compatibility)
 
             if (job != null) {
                 FilledTonalButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().height(52.dp)) {
@@ -455,22 +470,25 @@ fun StoreAppSheet(
                         Text("Uninstall")
                     }
                 }
+            } else if (installBlocker != null) {
+                Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                    Text(installBlocker, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             } else {
-                Button(onClick = onInstall, enabled = blocker == null, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                    if (blocker == null) {
-                        Icon(Icons.Rounded.Add, null)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(blocker ?: "Install")
+                Button(
+                    onClick = { if (needsConfirm) showInstallConfirm = true else onInstall() },
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                ) {
+                    Icon(if (needsConfirm) Icons.Rounded.Warning else Icons.Rounded.Add, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (needsConfirm) "Install anyway" else "Install")
                 }
-                if (blocker == null) {
-                    Text(
-                        StoreInstalls.installCopy(app, firstFlathub),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
+                Text(
+                    StoreInstalls.installCopy(app, firstFlathub),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
 
             val shots by produceState(emptyList<File>(), app.id) { value = screenshots() }
@@ -516,4 +534,74 @@ fun StoreAppSheet(
             )
         }
     }
+    if (showInstallConfirm && compatibility != null) {
+        AlertDialog(
+            onDismissRequest = { showInstallConfirm = false },
+            icon = { Icon(Icons.Rounded.Warning, null) },
+            title = { Text("Install ${app.name} anyway?") },
+            text = {
+                Text("${compatibility.reason}. Tessera can still install ${app.pkg}, but expect it to crash or do nothing in Arch on PRoot.")
+            },
+            confirmButton = {
+                TextButton(onClick = { showInstallConfirm = false; onInstall() }) { Text("Install anyway") }
+            },
+            dismissButton = { TextButton(onClick = { showInstallConfirm = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** The compatibility badge above Install: category, and one short reason why. */
+@Composable
+private fun CompatibilityNotice(verdict: CompatibilityVerdict) {
+    val colors = MaterialTheme.colorScheme
+    val (container, onContainer, icon) = when (verdict.category) {
+        ArchCompat.VERIFIED -> Triple(colors.primaryContainer, colors.onPrimaryContainer, Icons.Rounded.Check)
+        ArchCompat.LIMITED -> Triple(colors.tertiaryContainer, colors.onTertiaryContainer, Icons.Rounded.Info)
+        ArchCompat.INCOMPATIBLE -> Triple(colors.errorContainer, colors.onErrorContainer, Icons.Rounded.Warning)
+    }
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = container,
+        contentColor = onContainer,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            Icon(icon, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text("${verdict.category.label} on Arch in PRoot", style = MaterialTheme.typography.labelLarge)
+                Text(verdict.reason, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+/** Short capability envelope from the hamburger menu, with the full write-up one tap away. */
+@Composable
+fun ArchCompatibilityDialog(onReadMore: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Info, null) },
+        title = { Text("Arch on PRoot: what works") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "This is a real Arch userland on Android's kernel, not a full Arch machine. " +
+                        "x86_64 Arch runs in PRoot, so these limits apply:",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                ArchCompatibility.capabilityLines().forEach { line ->
+                    Row {
+                        Text("•", color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 8.dp))
+                        Text(line, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onReadMore) { Text("Read the full guide") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }

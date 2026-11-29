@@ -78,6 +78,8 @@ import com.daryan.tessera.LauncherViewModel
 import com.daryan.tessera.TerminalActivity
 import com.daryan.tessera.container.AppRestart
 import com.daryan.tessera.container.ConfigFile
+import com.daryan.tessera.container.isArch
+import com.daryan.tessera.store.ArchCompatibility
 import com.daryan.tessera.store.CatalogState
 import com.daryan.tessera.store.StoreApp
 import com.daryan.tessera.store.StoreSource
@@ -157,6 +159,7 @@ fun LauncherApp(vm: LauncherViewModel = viewModel()) {
     var openStoreApp by remember { mutableStateOf<StoreApp?>(null) }
     var showQueue by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    var showArchCompatibility by remember { mutableStateOf(false) }
     var logSession by remember { mutableStateOf<String?>(null) }
     /** The Sessions title bar's Logs, opened on the newest session. */
     var showLogs by remember { mutableStateOf(false) }
@@ -336,6 +339,7 @@ fun LauncherApp(vm: LauncherViewModel = viewModel()) {
                     running = running,
                     activeInstalls = queue.count { it.active },
                     update = updates.available?.version,
+                    showArchCompatibility = distro.isArch && mode == BackendMode.PROOT,
                 ),
                 actions = MenuActions(
                     terminal = closing { launchById("bash") },
@@ -353,6 +357,7 @@ fun LauncherApp(vm: LauncherViewModel = viewModel()) {
                         }
                     },
                     settings = closing { showSettings = true },
+                    archCompatibility = closing { showArchCompatibility = true },
                     about = closing { showAbout = true },
                 ),
             )
@@ -709,6 +714,7 @@ fun LauncherApp(vm: LauncherViewModel = viewModel()) {
             blocker = blocker,
             job = queue.lastOrNull { key in it.packages && it.active },
             firstFlathub = flathub && flathubInstalled.isEmpty(),
+            compatibility = ArchCompatibility.classify(app, distro, mode),
             onInstall = {
                 val first = flathub && flathubInstalled.isEmpty()
                 if (vm.storeInstall(app)) {
@@ -830,6 +836,13 @@ fun LauncherApp(vm: LauncherViewModel = viewModel()) {
                 }) { Text("Uninstall") }
             },
             dismissButton = { TextButton(onClick = { uninstallApp = null }) { Text("Cancel") } },
+        )
+    }
+
+    if (showArchCompatibility) {
+        ArchCompatibilityDialog(
+            onReadMore = { openLink(ArchCompatibility.README_ANCHOR) },
+            onDismiss = { showArchCompatibility = false },
         )
     }
 
