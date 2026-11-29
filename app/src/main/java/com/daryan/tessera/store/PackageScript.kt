@@ -129,6 +129,19 @@ object PacmanScript : PackageScript {
     /** Where AUR packages are cloned and built; wiped before each build. */
     const val AUR_DIR = "/tmp/tessera-aur"
 
+    /**
+     * Debian's fakeroot source, pinned to the version [the AUR's fakeroot-tcp package](https://aur.archlinux.org/packages/fakeroot-tcp)
+     * ships. PRoot does not implement SYSV IPC `msgget()`, so makepkg's stock fakeroot dies with
+     * "while creating message channels: Function not implemented". This source builds with
+     * `--with-ipc=tcp` (TCP loopback instead of SYSV IPC) using only gcc/make/autotools, so no
+     * fakeroot is needed to build fakeroot — which breaks the usual chicken-and-egg problem.
+     */
+    private const val FAKEROOT_VERSION = "2.1.4"
+    private const val FAKEROOT_SOURCE = "fakeroot_2.1.4.orig.tar.xz"
+    private const val FAKEROOT_URL =
+        "https://deb.debian.org/debian/pool/main/f/fakeroot/fakeroot_2.1.4.orig.tar.xz"
+    private const val FAKEROOT_SHA256 = "0822bd5a9f0cf19d2ba0546b88b0432d4d3d9917db62c57b74044ccadba06e49"
+
     override fun script(job: QueueJob): String = when {
         job.aur && job.action == QueueAction.INSTALL -> aurScript(job)
         job.action == QueueAction.INSTALL -> "pacman -S --noconfirm --needed " + quote(job.packages)
@@ -149,6 +162,12 @@ object PacmanScript : PackageScript {
     /**
      * `pkgbase` is the one package name, and it comes from the AUR, so it's shell-quoted. The
      * clone and the build run as `user`; every dependency install and `pacman -U` run as root.
+     *
+     * Two PRoot limitations shape this script. First, libalpm hooks that call systemctl/dbus
+     * fail without systemd as PID 1, so the hook directories are moved aside for the build and
+     * restored on exit (`set -e` keeps genuine pacman failures fatal). Second, SYSV IPC is
+     * unavailable, so a TCP fakeroot is built from pinned source and installed over the stock
+     * one before makepkg runs (see [FAKEROOT_URL]).
      */
     private fun aurScript(job: QueueJob): String {
         require(job.packages.size == 1) {
@@ -164,13 +183,70 @@ object PacmanScript : PackageScript {
             """sed -n -E 's/^[[:space:]]*(depends|makedepends)[[:space:]]*=[[:space:]]*([^<>=]+).*/\2/p' | """ +
             """sort -u | tr '\n' ' '"""
         // A previous job may have left the shell inside $AUR_DIR; leave it before deleting it.
-        return "cd / && pacman -S --noconfirm --needed base-devel git && " +
-            "(id -u user >/dev/null 2>&1 || useradd -m -u 10000 user) && " +
-            "rm -rf $AUR_DIR && mkdir -p $AUR_DIR && chown user:user $AUR_DIR && " +
-            "runuser -u user -- git clone --depth 1 $repo $dir && " +
-            "cd $dir && deps=\$($deps) && " +
-            "[ -z \"\$deps\" ] || pacman -S --noconfirm --needed \$deps && " +
-            "runuser -u user -- makepkg -d --noconfirm && " +
-            "pacman -U --noconfirm $dir/*.pkg.tar.*"
+        return """
+            set -e
+            ftmp=${'$'}(mktemp -d)
+            # libalpm's systemd/dbus hooks fail with no PID 1 in PRoot. Move both hook
+            # directories aside for this build and put them back on the way out, so real
+            # pacman errors still fail the job rather than being masked.
+            TESSERA_HOOKS_OFF=
+            for d in /usr/share/libalpm/hooks /etc/pacman.d/hooks; do
+                if [ -d "${'$'}d" ] && [ ! -e "${'$'}d.tessera-off" ]; then
+                    mv "${'$'}d" "${'$'}d.tessera-off"
+                    mkdir -p "${'$'}d"
+                    TESSERA_HOOKS_OFF=1
+                fi
+            done
+            restore_hooks() {
+                if [ -n "${'$'}TESSERA_HOOKS_OFF" ]; then
+                    for d in /usr/share/libalpm/hooks /etc/pacman.d/hooks; do
+                        if [ -d "${'$'}d.tessera-off" ]; then
+                            rmdir "${'$'}d" 2>/dev/null || true
+                            mv "${'$'}d.tessera-off" "${'$'}d"
+                        fi
+                    done
+                fi
+            }
+            cleanup() { restore_hooks || true; rm -rf "${'$'}ftmp" || true; }
+            trap cleanup EXIT
+            trap 'cleanup; exit 130' INT TERM HUP
+            echo 'Pacman hooks disabled for this build: PRoot has no systemd as PID 1.'
+            cd /
+            pacman -S --noconfirm --needed base-devel git curl
+            (id -u user >/dev/null 2>&1 || useradd -m -u 10000 user)
+            rm -rf $AUR_DIR && mkdir -p $AUR_DIR && chown user:user $AUR_DIR
+            runuser -u user -- git clone --depth 1 $repo $dir
+            cd $dir
+            deps=${'$'}($deps)
+            [ -z "${'$'}deps" ] || pacman -S --noconfirm --needed ${'$'}deps
+            # SYSV IPC is unimplemented in PRoot, so build fakeroot for TCP loopback from
+            # Debian's pinned source (gcc/make only, no fakeroot needed to build it) and
+            # install it over the stock one only after all dependencies are installed, so
+            # none can restore the SYSV build. makepkg then picks up the TCP one from PATH
+            # with no circular AUR dependency.
+            FAKEROOT_MARK=/usr/lib/libfakeroot/tessera-tcp-$FAKEROOT_VERSION
+            if [ ! -f "${'$'}FAKEROOT_MARK" ]; then
+                echo 'Building TCP fakeroot for PRoot (SYSV IPC is unavailable)'
+                cd "${'$'}ftmp"
+                if command -v curl >/dev/null 2>&1; then
+                    curl -fsSL --retry 3 -o $FAKEROOT_SOURCE $FAKEROOT_URL
+                else
+                    wget -q -O $FAKEROOT_SOURCE $FAKEROOT_URL
+                fi
+                echo '$FAKEROOT_SHA256  $FAKEROOT_SOURCE' | sha256sum -c -
+                tar -xf $FAKEROOT_SOURCE
+                cd fakeroot-$FAKEROOT_VERSION
+                ./bootstrap
+                ./configure --prefix=/usr --libdir=/usr/lib/libfakeroot --disable-static --with-ipc=tcp
+                make
+                make install
+                mkdir -p /usr/lib/libfakeroot
+                : > "${'$'}FAKEROOT_MARK"
+            fi
+            # The fakeroot build changed the working directory; return to the build tree.
+            cd $dir
+            runuser -u user -- makepkg -d --noconfirm
+            pacman -U --noconfirm $dir/*.pkg.tar.*
+        """.trimIndent()
     }
 }

@@ -103,4 +103,49 @@ class PacmanScriptTest {
         assertFalse("makepkg" in script)
         assertFalse("fakeroot" in script)
     }
+
+    @Test fun aurBuildInstallsTcpFakerootBeforeMakepkg() {
+        // PRoot does not implement SYSV IPC msgget(), so makepkg's stock fakeroot dies with
+        // "Function not implemented". Build the TCP variant from Debian's pinned source with
+        // gcc/make (which needs no fakeroot), install it over /usr/bin/fakeroot, and let
+        // makepkg pick it up from PATH. This breaks the fakeroot-tcp chicken-and-egg problem.
+        val job = QueueJob(
+            id = 8, title = "yay", packages = listOf("yay"),
+            action = QueueAction.INSTALL, iconFile = null, aur = true,
+        )
+        val script = PacmanScript.script(job)
+        assertTrue("--with-ipc=tcp" in script)
+        assertTrue("fakeroot_2.1.4.orig.tar.xz" in script)
+        assertTrue("0822bd5a9f0cf19d2ba0546b88b0432d4d3d9917db62c57b74044ccadba06e49" in script)
+        assertTrue("sha256sum -c" in script)
+        assertTrue("./bootstrap" in script && "./configure" in script && "make install" in script)
+        assertTrue(script.indexOf("--with-ipc=tcp") < script.indexOf("makepkg -d"))
+        // Installing it must happen after all pacman -S calls, or a dep could restore the
+        // SYSV version; and makepkg must run in the cloned build dir, not the fakeroot source.
+        assertTrue(script.lastIndexOf("pacman -S") < script.indexOf("--with-ipc=tcp"))
+        assertTrue(script.lastIndexOf("cd ${PacmanScript.AUR_DIR}/yay") > script.indexOf("--with-ipc=tcp"))
+    }
+
+    @Test fun aurBuildDisablesSystemdHooksButKeepsErrors() {
+        // libalpm's systemd/dbus hooks fail without PID 1 in PRoot. They are moved aside for
+        // this build and restored on exit, but a real pacman failure must still fail the job.
+        val job = QueueJob(
+            id = 9, title = "yay", packages = listOf("yay"),
+            action = QueueAction.INSTALL, iconFile = null, aur = true,
+        )
+        val script = PacmanScript.script(job)
+        assertTrue("/usr/share/libalpm/hooks" in script)
+        assertTrue("/etc/pacman.d/hooks" in script)
+        assertTrue("restore_hooks" in script && "trap" in script)
+        assertTrue("PRoot has no systemd" in script)
+        assertTrue("set -e" in script)
+        assertTrue(script.lines().none { "pacman -U" in it && "|| true" in it })
+        // Repo installs and removals must not carry any of this AUR-only machinery.
+        val repo = PacmanScript.script(job.copy(aur = false))
+        assertFalse("--with-ipc=tcp" in repo)
+        assertFalse("restore_hooks" in repo)
+        val remove = PacmanScript.script(job.copy(aur = false, action = QueueAction.REMOVE))
+        assertFalse("--with-ipc=tcp" in remove)
+        assertFalse("restore_hooks" in remove)
+    }
 }
